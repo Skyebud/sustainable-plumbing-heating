@@ -16,3 +16,12 @@ exports.submitServiceRequest=onCall({region:'us-east1',cors:true},async request=
  await db.runTransaction(async tx=>{const snap=await tx.get(limit);const recent=(snap.data()?.timestamps||[]).filter(t=>now-t<600000);if(recent.length>=3)throw new HttpsError('resource-exhausted','Please wait before submitting another request.');tx.set(limit,{timestamps:[...recent,now],updatedAt:FieldValue.serverTimestamp()});tx.set(ref,{...p,status:'new',adminNotes:'',createdAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});if(to&&emailOk(to)){tx.set(mail,{to:[to],...(p.email?{replyTo:p.email}:{}),message:{subject:'New website service request',text:Object.entries(p).map(([k,v])=>`${k}: ${v}`).join('\n')}})}});
  return {ok:true,id:ref.id};
 });
+
+exports.submitCustomerReview=onCall({region:'us-east1',cors:true},async request=>{
+ const d=request.data||{};if(d.website)return {ok:true};
+ const attribution=clean(d.attribution,120),quote=clean(d.quote,2000),rating=Number(d.rating);
+ if(typeof d.attribution!=='string'||typeof d.quote!=='string'||d.attribution.trim().length>120||d.quote.trim().length>2000||!attribution||!quote||!Number.isInteger(rating)||rating<1||rating>5||d.consent!==true)throw new HttpsError('invalid-argument','Enter your name, rating, review and publication consent.');
+ const key='review-'+crypto.createHash('sha256').update(String(request.rawRequest?.ip||'unknown')).digest('hex'),limit=db.collection('submissionLimits').doc(key),ref=db.collection('reviews').doc(),now=Date.now();
+ await db.runTransaction(async tx=>{const snap=await tx.get(limit),recent=(snap.data()?.timestamps||[]).filter(t=>now-t<600000);if(recent.length>=3)throw new HttpsError('resource-exhausted','Please wait before submitting another review.');tx.set(limit,{timestamps:[...recent,now],updatedAt:FieldValue.serverTimestamp()});const original={attribution,quote,rating};tx.set(ref,{...original,original,source:'customer',status:'pending',createdAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});});
+ return {ok:true};
+});

@@ -5,6 +5,30 @@ service cloud.firestore {
   match /site/published { allow read: if true; allow write: if isAdmin(); }
   match /site/draft { allow read, write: if isAdmin(); }
   match /serviceRequests/{id} { allow read: if isAdmin(); allow update: if isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','adminNotes','updatedAt']) && request.resource.data.status in ['new','reviewed','contacted','scheduled','completed','archived'] && request.resource.data.adminNotes is string && request.resource.data.adminNotes.size() <= 3000; allow create: if false; allow delete: if isAdmin(); }
+  function validReview(d) {
+   return d.attribution is string && d.attribution.size() > 0 && d.attribution.size() <= 120
+     && d.quote is string && d.quote.size() > 0 && d.quote.size() <= 2000
+     && d.rating is int && d.rating >= 1 && d.rating <= 5;
+  }
+  match /reviews/{id} {
+   allow read, delete: if isAdmin();
+   allow create: if isAdmin() && validReview(request.resource.data)
+     && request.resource.data.source == 'manual'
+     && request.resource.data.status in ['pending','published','archived'];
+   allow update: if isAdmin() && validReview(request.resource.data)
+     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attribution','quote','rating','status','updatedAt'])
+     && request.resource.data.status in ['pending','published','archived'];
+  }
+  match /publicReviews/{id} {
+   allow read: if true;
+   allow create, update: if isAdmin() && validReview(request.resource.data)
+     && request.resource.data.keys().hasOnly(['attribution','quote','rating','createdAt'])
+     && getAfter(/databases/$(database)/documents/reviews/$(id)).data.status == 'published'
+     && getAfter(/databases/$(database)/documents/reviews/$(id)).data.attribution == request.resource.data.attribution
+     && getAfter(/databases/$(database)/documents/reviews/$(id)).data.quote == request.resource.data.quote
+     && getAfter(/databases/$(database)/documents/reviews/$(id)).data.rating == request.resource.data.rating;
+   allow delete: if isAdmin();
+  }
   match /admins/{uid} { allow read: if request.auth != null && request.auth.uid == uid; allow write: if false; }
   match /mail/{id} { allow read, write: if false; }
   match /submissionLimits/{id} { allow read, write: if false; }
